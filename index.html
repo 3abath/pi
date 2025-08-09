@@ -1,0 +1,305 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Keyboard Piano</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    .piano-key {
+      transition: background-color 0.1s ease;
+    }
+    .piano-key.active {
+      background-color: #93c5fd !important;
+    }
+  </style>
+</head>
+<body class="bg-gray-100 flex flex-col items-center justify-center min-h-screen">
+  <h1 class="text-3xl font-bold mb-6">AZERTY Keyboard Piano</h1>
+  <p class="text-lg mb-4">Use keys A, Z, E, R, T, Y, U, I, O, P, ^, $, * to play notes (C4 to C5)</p>
+  <div id="piano" class="flex space-x-1 mb-8"></div>
+
+  <h2 class="text-2xl font-semibold mb-4">Melody Converter</h2>
+  <textarea
+    id="melodyInput"
+    class="w-96 h-24 p-2 border border-gray-300 rounded mb-4"
+    placeholder="Enter melody like C - D - E - F - G - A - G - F - E - D - C"
+  ></textarea>
+  <br />
+  <label class="mr-4">
+    Speed (ms per note):
+    <input
+      type="number"
+      id="speedInput"
+      class="border border-gray-300 rounded px-2 py-1 w-20"
+      value="600"
+      min="100"
+      step="50"
+    />
+  </label>
+  <label class="mr-4">
+    <input type="checkbox" id="loopCheckbox" />
+    Loop melody
+  </label>
+  <br />
+  <button
+    onclick="convertMelody()"
+    class="bg-blue-500 text-white px-4 py-2 rounded mb-4 mt-2"
+  >
+    Convert to Keys
+  </button>
+  <button
+    id="playButton"
+    onclick="togglePlayPauseMelody()"
+    class="bg-green-500 text-white px-4 py-2 rounded mb-4 mt-2 hidden"
+  >
+    Play Melody
+  </button>
+  <div id="convertedMelody" class="text-lg font-mono mb-8"></div>
+
+  <script>
+    // Web Audio API setup
+    const AudioContext = window.AudioContext || window.webkitAudioContext;
+    const ctx = new AudioContext();
+
+    // Note frequencies (C4 to C5)
+    const noteFrequencies = {
+      a: 261.63, // C4
+      z: 277.18, // C#4
+      e: 293.66, // D4
+      r: 311.13, // D#4
+      t: 329.63, // E4
+      y: 349.23, // F4
+      u: 369.99, // F#4
+      i: 392.0, // G4
+      o: 415.3, // G#4
+      p: 440.0, // A4
+      '^': 466.16, // A#4
+      $: 493.88, // B4
+      '*': 523.25, // C5
+    };
+
+    // Create piano keys dynamically
+    const piano = document.getElementById('piano');
+    const keys = [
+      'a',
+      'z',
+      'e',
+      'r',
+      't',
+      'y',
+      'u',
+      'i',
+      'o',
+      'p',
+      '^',
+      '$',
+      '*',
+    ];
+    const noteNames = [
+      'C4',
+      'C#4',
+      'D4',
+      'D#4',
+      'E4',
+      'F4',
+      'F#4',
+      'G4',
+      'G#4',
+      'A4',
+      'A#4',
+      'B4',
+      'C5',
+    ];
+
+    keys.forEach((key, index) => {
+      const keyElement = document.createElement('div');
+      keyElement.className = `piano-key w-12 h-32 border border-gray-300 rounded flex items-end justify-center pb-2 cursor-pointer ${
+        noteNames[index].includes('#') ? 'bg-gray-800 text-white' : 'bg-white text-black'
+      }`;
+      keyElement.textContent = key.toUpperCase();
+      keyElement.dataset.note = key;
+      piano.appendChild(keyElement);
+    });
+
+    // Play sound function
+    function playNote(frequency) {
+      const oscillator = ctx.createOscillator();
+      const gainNode = ctx.createGain();
+      oscillator.type = 'sine'; // Use sine wave for a clean piano-like sound
+      oscillator.frequency.setValueAtTime(frequency, ctx.currentTime);
+      gainNode.gain.setValueAtTime(0.5, ctx.currentTime);
+      gainNode.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 1); // Fade out
+      oscillator.connect(gainNode);
+      gainNode.connect(ctx.destination);
+      oscillator.start();
+      oscillator.stop(ctx.currentTime + 1);
+    }
+
+    // Keyboard event listeners
+    document.addEventListener('keydown', (event) => {
+      const key = event.key.toLowerCase();
+      if (noteFrequencies[key] && !event.repeat) {
+        playNote(noteFrequencies[key]);
+        const keyElement = document.querySelector(`[data-note="${key}"]`);
+        if (keyElement) keyElement.classList.add('active');
+      }
+    });
+
+    document.addEventListener('keyup', (event) => {
+      const key = event.key.toLowerCase();
+      const keyElement = document.querySelector(`[data-note="${key}"]`);
+      if (keyElement) keyElement.classList.remove('active');
+    });
+
+    // Mouse/touch interaction
+    document.querySelectorAll('.piano-key').forEach((keyElement) => {
+      keyElement.addEventListener('mousedown', () => {
+        const note = keyElement.dataset.note;
+        playNote(noteFrequencies[note]);
+        keyElement.classList.add('active');
+      });
+      keyElement.addEventListener('mouseup', () => {
+        keyElement.classList.remove('active');
+      });
+      keyElement.addEventListener('mouseleave', () => {
+        keyElement.classList.remove('active');
+      });
+    });
+
+    let melodyKeys = [];
+    let playState = 'stopped'; // 'playing', 'paused', 'stopped'
+    let currentIndex = 0;
+    let loop = false;
+    let speed = 600;
+    let playTimeoutId;
+
+    // Melody conversion
+    function convertMelody() {
+      const input = document.getElementById('melodyInput').value.trim();
+      if (!input) {
+        document.getElementById('convertedMelody').textContent = 'Please enter a melody.';
+        document.getElementById('playButton').classList.add('hidden');
+        return;
+      }
+      const notes = input
+        .replace(/-/g, ' ')
+        .split(/\s+/)
+        .map((n) => n.trim().toUpperCase());
+      const noteToKey = {
+        C: 'a',
+        'C#': 'z',
+        DB: 'z',
+        D: 'e',
+        'D#': 'r',
+        EB: 'r',
+        E: 't',
+        F: 'y',
+        'F#': 'u',
+        GB: 'u',
+        G: 'i',
+        'G#': 'o',
+        AB: 'o',
+        A: 'p',
+        'A#': '^',
+        BB: '^',
+        B: '$',
+        C5: '*',
+      };
+      melodyKeys = notes.map((note) => noteToKey[note] || '?');
+      const displayKeys = melodyKeys.map((key) => (key === '?' ? '?' : key.toUpperCase()));
+      document.getElementById('convertedMelody').textContent =
+        'Converted melody keys: ' + displayKeys.join(' - ');
+      document.getElementById('playButton').classList.remove('hidden');
+      resetPlayState();
+    }
+
+    function resetPlayState() {
+      playState = 'stopped';
+      currentIndex = 0;
+      document.getElementById('playButton').textContent = 'Play Melody';
+    }
+
+    // Play one note and return a promise that resolves after delay or if stopped/paused
+    function playOneNote(key, delay) {
+      return new Promise((resolve) => {
+        if (key === '?') {
+          return setTimeout(resolve, delay);
+        }
+        const frequency = noteFrequencies[key];
+        playNote(frequency);
+        const keyElement = document.querySelector(`[data-note="${key}"]`);
+        if (keyElement) keyElement.classList.add('active');
+
+        let stoppedOrPaused = false;
+
+        const timeout = setTimeout(() => {
+          if (keyElement) keyElement.classList.remove('active');
+          resolve();
+        }, delay);
+
+        // If paused or stopped before timeout, clear timeout and resolve immediately
+        const checkInterval = setInterval(() => {
+          if (playState !== 'playing') {
+            stoppedOrPaused = true;
+            clearTimeout(timeout);
+            if (keyElement) keyElement.classList.remove('active');
+            clearInterval(checkInterval);
+            resolve();
+          }
+        }, 50);
+      });
+    }
+
+    // Play melody async function
+    async function playMelody() {
+      speed = parseInt(document.getElementById('speedInput').value, 10) || 600;
+      loop = document.getElementById('loopCheckbox').checked;
+
+      while (playState === 'playing') {
+        if (currentIndex >= melodyKeys.length) {
+          if (loop) {
+            currentIndex = 0;
+          } else {
+            resetPlayState();
+            break;
+          }
+        }
+        if (playState !== 'playing') break;
+
+        const key = melodyKeys[currentIndex];
+        await playOneNote(key, speed);
+        if (playState === 'playing') {
+          currentIndex++;
+        }
+      }
+      if (playState !== 'playing') {
+        // do nothing, paused or stopped
+      } else {
+        resetPlayState();
+      }
+    }
+
+    // Button click handler to toggle play/pause/continue
+    function togglePlayPauseMelody() {
+      if (playState === 'stopped') {
+        // Start playing from beginning
+        currentIndex = 0;
+        playState = 'playing';
+        document.getElementById('playButton').textContent = 'Pause Melody';
+        playMelody();
+      } else if (playState === 'playing') {
+        // Pause playing
+        playState = 'paused';
+        document.getElementById('playButton').textContent = 'Continue Melody';
+      } else if (playState === 'paused') {
+        // Continue playing
+        playState = 'playing';
+        document.getElementById('playButton').textContent = 'Pause Melody';
+        playMelody();
+      }
+    }
+  </script>
+</body>
+</html>
